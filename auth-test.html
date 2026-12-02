@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DreamLand Studios - Login test</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f6f7fb;--card:#ffffff;--text:#1b1f2a;--muted:#6a7183;--line:#e3e6ef;--accent:#5b4bdb;--ok:#1f9d55;--bad:#d64545;--warn:#b86e00}
+@media (prefers-color-scheme:dark){:root{--bg:#12141c;--card:#1b1e2a;--text:#eceef5;--muted:#9aa1b5;--line:#2b3042;--accent:#8f82ff;--ok:#4cc380;--bad:#ff7a7a;--warn:#e5a94a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+h1{margin:8px 0 0;font-size:22px}
+h2{margin:22px 0 8px;font-size:17px}
+.sub{margin:2px 0 12px;color:var(--muted);font-size:14px}
+.banner{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:10px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-size:16px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button{flex:1 1 130px;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:600;color:#fff;background:var(--accent);cursor:pointer}
+button.alt{background:var(--muted)}
+button.warn{background:var(--warn)}
+button[disabled]{opacity:.5;cursor:default}
+.state{font-size:14px;margin-top:10px}
+.line{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line);word-break:break-word}
+.pass{color:var(--ok)}.fail{color:var(--bad)}.info{color:var(--muted)}
+#out{max-height:420px;overflow:auto}
+.summary{font-weight:700;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Login test</h1>
+  <p class="sub">DreamLand Studios &middot; v0.4 owner-only login</p>
+  <div class="banner">Test page only. It talks to your own Worker and nothing else: no AI services, no YouTube, nothing is published. Your passphrase is sent only to your Worker and is never saved by this page.</div>
+
+  <div class="card">
+    <label for="url">Your Worker address (starts with https://)</label>
+    <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://dreamland-studios-api.YOURNAME.workers.dev">
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
+    <label for="dev">Device name (shown in the session list)</label>
+    <input id="dev" type="text" maxlength="40" autocomplete="off" value="Browser">
+    <div class="state" id="state"></div>
+    <div class="btns">
+      <button id="bLogin" type="button">Sign in</button>
+      <button id="bMe" type="button" class="alt">Who am I</button>
+      <button id="bSess" type="button" class="alt">Sessions</button>
+      <button id="bAudit" type="button" class="alt">Audit log</button>
+      <button id="bOut" type="button" class="alt">Sign out</button>
+      <button id="bOutAll" type="button" class="alt">Sign out everywhere</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Automated checks</h2>
+    <p class="sub">Run the checks first, the lockout test last. Needs your passphrase typed above.</p>
+    <div class="btns">
+      <button id="bAll" type="button">Run all checks</button>
+      <button id="bLock" type="button" class="warn">Test lockout</button>
+    </div>
+    <div class="summary" id="summary"></div>
+  </div>
+
+  <h2>Results</h2>
+  <div class="card" id="out"><div class="line info">Nothing yet.</div></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var K_URL = "dreamland_auth_url", K_TOKEN = "dreamland_auth_token";
+  var tok = "";
+  var busy = false;
+
+  function $(id) { return document.getElementById(id); }
+  function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSet(k, v) { try { if (v) { localStorage.setItem(k, v); } else { localStorage.removeItem(k); } } catch (e) {} }
+
+  function line(text, cls) {
+    var out = $("out");
+    if (out.firstChild && out.firstChild.className === "line info" && out.firstChild.textContent === "Nothing yet.") { out.textContent = ""; }
+    var d = document.createElement("div");
+    d.className = "line " + (cls || "");
+    d.textContent = text;
+    out.appendChild(d);
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function baseUrl() {
+    var u = $("url").value.replace(/^\s+|\s+$/g, "").replace(/\/+$/, "");
+    var local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u);
+    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(u) && !local) { return ""; }
+    return u;
+  }
+
+  function showState() {
+    $("state").textContent = tok ? "Signed in on this device (token starts " + tok.slice(0, 6) + "...)." : "Signed out.";
+  }
+
+  function api(method, path, opts) {
+    opts = opts || {};
+    var u = baseUrl();
+    if (!u) { line("Enter your Worker address first (it must start with https://).", "fail"); return Promise.resolve(null); }
+    var headers = {};
+    var token = opts.token === undefined ? tok : opts.token;
+    if (token) { headers.Authorization = "Bearer " + token; }
+    var init = { method: method, headers: headers, cache: "no-store", credentials: "omit" };
+    if (opts.json) { headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.json); }
+    return fetch(u + path, init).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null; try { d = JSON.parse(t); } catch (e) {}
+        return { status: r.status, data: d, retry: (d && d.retryAfterSeconds) || r.headers.get("Retry-After") };
+      });
+    }, function () { return { status: 0, data: null }; });
+  }
+
+  function login(pass) {
+    return api("POST", "/api/login", { token: "", json: { passphrase: pass, label: $("dev").value } }).then(function (r) {
+      if (r && r.status === 200 && r.data && r.data.token) { tok = r.data.token; lsSet(K_TOKEN, tok); showState(); }
+      return r;
+    });
+  }
+
+  function explain(r) {
+    if (!r) { return "no request made"; }
+    if (r.status === 0) { return "could not reach the Worker (wrong address, or this page is not on your GitHub Pages site)"; }
+    var s = "status " + r.status;
+    if (r.data && r.data.error) { s += " (" + r.data.error + ")"; }
+    if (r.retry) { s += ", wait " + Math.ceil(Number(r.retry) / 60) + " min"; }
+    return s;
+  }
+
+  function lock(on) { busy = on; var b = document.getElementsByTagName("button"); for (var i = 0; i < b.length; i++) { b[i].disabled = on; } }
+
+  function manual(label, fn) {
+    return function () {
+      if (busy) { return; }
+      lock(true);
+      Promise.resolve(fn()).then(function (r) { if (r) { line(label + ": " + explain(r), r.status === 200 ? "pass" : "fail"); } }).then(function () { lock(false); }, function () { lock(false); });
+    };
+  }
+
+  $("bLogin").addEventListener("click", function () {
+    if (busy) { return; }
+    var p = $("pass").value;
+    if (!p) { line("Type your passphrase first.", "fail"); return; }
+    lsSet(K_URL, baseUrl());
+    lock(true);
+    login(p).then(function (r) { $("pass").value = ""; if (r) { line("Sign in: " + explain(r), r.status === 200 ? "pass" : "fail"); } }).then(function () { lock(false); }, function () { lock(false); });
+  });
+  $("bMe").addEventListener("click", manual("Who am I", function () {
+    return api("GET", "/api/me").then(function (r) { if (r && r.status === 200) { line("Session: " + (r.data.session.label || "(no name)") + ", expires " + new Date(r.data.session.expiresAt).toLocaleString(), "info"); } return r; });
+  }));
+  $("bSess").addEventListener("click", manual("Sessions", function () {
+    return api("GET", "/api/sessions").then(function (r) {
+      if (r && r.status === 200) { r.data.sessions.forEach(function (s) { line("  " + s.id + "  " + (s.label || "(no name)") + (s.current ? "  <- this device" : ""), "info"); }); }
+      return r;
+    });
+  }));
+  $("bAudit").addEventListener("click", manual("Audit log", function () {
+    return api("GET", "/api/audit").then(function (r) {
+      if (r && r.status === 200) { r.data.events.slice(0, 15).forEach(function (e) { line("  " + new Date(e.t).toLocaleString() + "  " + e.event + (e.note ? " (" + e.note + ")" : ""), "info"); }); }
+      return r;
+    });
+  }));
+  $("bOut").addEventListener("click", manual("Sign out", function () {
+    return api("POST", "/api/logout").then(function (r) { if (r && r.status === 200) { tok = ""; lsSet(K_TOKEN, ""); showState(); } return r; });
+  }));
+  $("bOutAll").addEventListener("click", manual("Sign out everywhere", function () {
+    return api("POST", "/api/logout-all").then(function (r) { if (r && r.status === 200) { tok = ""; lsSet(K_TOKEN, ""); showState(); line("Sessions revoked: " + r.data.revoked, "info"); } return r; });
+  }));
+
+  // ---------- automated checks ----------
+  var results;
+  function check(name, ok, detail) { results.push(ok); line((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  -> " + detail), ok ? "pass" : "fail"); }
+
+  function runAll() {
+    if (busy) { return; }
+    var p = $("pass").value;
+    if (!p) { line("Type your passphrase first.", "fail"); return; }
+    if (!baseUrl()) { line("Enter your Worker address first.", "fail"); return; }
+    lsSet(K_URL, baseUrl());
+    lock(true); results = []; $("summary").textContent = "Running...";
+    var saved = "", r1;
+    api("GET", "/api/health", { token: "" }).then(function (r) {
+      check("Health check answers and this page is allowed by the Worker", r && r.status === 200 && r.data && r.data.ok === true, explain(r));
+      if (!r || r.status !== 200) { throw new Error("stop"); }
+      return Promise.all(["/api/me", "/api/sessions", "/api/audit"].map(function (x) { return api("GET", x, { token: "" }); }));
+    }).then(function (rs) {
+      check("Protected pages refuse requests with no token (even from the allowed origin)", rs.every(function (x) { return x && x.status === 401; }), rs.map(explain).join("; "));
+      return api("GET", "/api/me", { token: "v1.AAAAAAAAAAAAAAAAAAAAAA.9999999999999.AAAA" });
+    }).then(function (r) {
+      check("A made-up token is refused", r && r.status === 401, explain(r));
+      return login(p);
+    }).then(function (r) {
+      check("Sign in with your passphrase works", r && r.status === 200 && r.data && r.data.token, explain(r));
+      if (!r || r.status !== 200) { throw new Error("stop"); }
+      saved = tok;
+      return api("GET", "/api/me");
+    }).then(function (r) {
+      check("Token is accepted", r && r.status === 200, explain(r));
+      var at = saved.length - 10, bad = saved.slice(0, at) + (saved.charAt(at) === "A" ? "B" : "A") + saved.slice(at + 1);
+      return api("GET", "/api/me", { token: bad });
+    }).then(function (r) {
+      check("A token with one changed character is refused", r && r.status === 401, explain(r));
+      return api("GET", "/api/sessions");
+    }).then(function (r) {
+      check("Session list works and marks this device", r && r.status === 200 && r.data.sessions.some(function (s) { return s.current; }), explain(r));
+      return api("GET", "/api/audit");
+    }).then(function (r) {
+      check("Audit log works", r && r.status === 200 && r.data.events.length > 0, explain(r));
+      return api("POST", "/api/logout");
+    }).then(function (r) {
+      check("Sign out works", r && r.status === 200, explain(r));
+      return api("GET", "/api/me", { token: saved });
+    }).then(function (r) {
+      check("The old token stops working right away (revocation)", r && r.status === 401, explain(r));
+      return login(p);
+    }).then(function (r) {
+      check("Signing in again works", r && r.status === 200, explain(r));
+      saved = tok;
+      return api("POST", "/api/logout-all");
+    }).then(function (r) {
+      check("Sign out everywhere works", r && r.status === 200, explain(r));
+      return api("GET", "/api/me", { token: saved });
+    }).then(function (r) {
+      check("Every token is dead after sign out everywhere", r && r.status === 401, explain(r));
+      tok = ""; lsSet(K_TOKEN, ""); showState();
+    }).then(null, function (e) {
+      if (!e || e.message !== "stop") { line("Stopped: " + (e && e.message ? e.message : "unexpected error"), "fail"); results.push(false); }
+    }).then(function () {
+      var bad = results.filter(function (x) { return !x; }).length;
+      $("summary").textContent = bad ? (bad + " check(s) failed. Copy the FAIL lines to Claude.") : ("All " + results.length + " checks passed. You are signed out.");
+      $("pass").value = "";
+      lock(false);
+    });
+  }
+
+  function runLock() {
+    if (busy) { return; }
+    if (!baseUrl()) { line("Enter your Worker address first.", "fail"); return; }
+    if (!window.confirm("This sends 6 wrong passphrases on purpose. Sign-in will then be locked for about 15 minutes from this network. Continue?")) { return; }
+    lock(true); results = []; $("summary").textContent = "Running...";
+    var seen = [];
+    var chain = Promise.resolve();
+    for (var i = 0; i < 6; i++) {
+      chain = chain.then(function () { return api("POST", "/api/login", { token: "", json: { passphrase: "wrong-test-passphrase-not-real" } }).then(function (r) { seen.push(r); }); });
+    }
+    chain.then(function () {
+      var first5 = seen.slice(0, 5).every(function (r) { return r && r.status === 401; });
+      var sixth = seen[5];
+      check("The first 5 wrong tries are refused (401)", first5, seen.map(function (r) { return r ? r.status : "?"; }).join(","));
+      check("The 6th try is locked out (429) with a wait time", sixth && sixth.status === 429 && Number(sixth.retry) > 0, explain(sixth));
+      line("Locked for about " + (sixth && sixth.retry ? Math.ceil(Number(sixth.retry) / 60) : "?") + " minutes. After that, your real passphrase works again and clears the counter.", "info");
+    }).then(function () {
+      var bad = results.filter(function (x) { return !x; }).length;
+      $("summary").textContent = bad ? (bad + " check(s) failed.") : "Lockout works.";
+      lock(false);
+    });
+  }
+
+  $("bAll").addEventListener("click", runAll);
+  $("bLock").addEventListener("click", runLock);
+
+  $("url").value = lsGet(K_URL);
+  tok = lsGet(K_TOKEN);
+  showState();
+})();
+</script>
+</body>
+</html>
