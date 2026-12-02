@@ -60,6 +60,7 @@ button[disabled]{opacity:.5;cursor:default}
     <p class="sub">Run the checks first, the lockout test last. Needs your passphrase typed above.</p>
     <div class="btns">
       <button id="bAll" type="button">Run all checks</button>
+      <button id="bStore" type="button" class="alt">Storage check</button>
       <button id="bLock" type="button" class="warn">Test lockout</button>
     </div>
     <div class="summary" id="summary"></div>
@@ -77,7 +78,8 @@ button[disabled]{opacity:.5;cursor:default}
 
   function $(id) { return document.getElementById(id); }
   function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
-  function lsSet(k, v) { try { if (v) { localStorage.setItem(k, v); } else { localStorage.removeItem(k); } } catch (e) {} }
+  function lsSet(k, v) { try { if (v) { localStorage.setItem(k, v); return localStorage.getItem(k) === v; } localStorage.removeItem(k); return true; } catch (e) { return false; } }
+  function storageWorks() { try { localStorage.setItem("dreamland_auth_probe", "1"); var ok = localStorage.getItem("dreamland_auth_probe") === "1"; localStorage.removeItem("dreamland_auth_probe"); return ok; } catch (e) { return false; } }
 
   function line(text, cls) {
     var out = $("out");
@@ -96,8 +98,8 @@ button[disabled]{opacity:.5;cursor:default}
     return u;
   }
 
-  function showState() {
-    $("state").textContent = tok ? "Signed in on this device (token starts " + tok.slice(0, 6) + "...)." : "Signed out.";
+  function showState(note) {
+    $("state").textContent = (tok ? "Signed in on this device (token starts " + tok.slice(0, 6) + "...)." : "Signed out.") + (note ? " " + note : "");
   }
 
   function api(method, path, opts) {
@@ -119,7 +121,12 @@ button[disabled]{opacity:.5;cursor:default}
 
   function login(pass) {
     return api("POST", "/api/login", { token: "", json: { passphrase: pass, label: $("dev").value } }).then(function (r) {
-      if (r && r.status === 200 && r.data && r.data.token) { tok = r.data.token; lsSet(K_TOKEN, tok); showState(); }
+      if (r && r.status === 200 && r.data && r.data.token) {
+        tok = r.data.token;
+        var kept = lsSet(K_TOKEN, tok);
+        showState(kept ? "" : "WARNING: this browser would not keep the sign-in, so you will need to sign in again each time you close the page.");
+        if (!kept) { line("WARNING: browser storage is blocked or full, so the sign-in cannot be remembered.", "fail"); }
+      }
       return r;
     });
   }
@@ -265,9 +272,27 @@ button[disabled]{opacity:.5;cursor:default}
   $("bAll").addEventListener("click", runAll);
   $("bLock").addEventListener("click", runLock);
 
+  function report(prefix) {
+    var works = storageWorks();
+    line(prefix + "storage " + (works ? "working" : "BLOCKED") + "; remembered address: " + (lsGet(K_URL) ? "yes" : "no") + "; saved sign-in: " + (lsGet(K_TOKEN) ? "yes (" + lsGet(K_TOKEN).length + " characters)" : "no"), works ? "info" : "fail");
+    return works;
+  }
+
+  $("bStore").addEventListener("click", function () { if (!busy) { report("Storage check: "); } });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) { tok = lsGet(K_TOKEN); showState(); } });
+
   $("url").value = lsGet(K_URL);
   tok = lsGet(K_TOKEN);
-  showState();
+  if (!report("On load: ")) {
+    showState("Browser storage is blocked here, so a sign-in cannot be remembered.");
+  } else if (tok && baseUrl()) {
+    showState("Checking with the Worker...");
+    api("GET", "/api/me").then(function (r) {
+      if (r && r.status === 200) { showState("Verified with the Worker."); }
+      else if (r && r.status === 401) { tok = ""; lsSet(K_TOKEN, ""); showState("The saved sign-in is no longer valid (expired, or signed out somewhere)."); }
+      else { showState("Could not check with the Worker right now."); }
+    });
+  } else { showState(); }
 })();
 </script>
 </body>
