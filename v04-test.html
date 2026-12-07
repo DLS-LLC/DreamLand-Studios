@@ -90,12 +90,18 @@ textarea.prompt{min-height:240px;font-family:ui-monospace,Menlo,Consolas,monospa
 .found{margin:6px 0;padding-left:20px;font-size:14px}
 #toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:92vw;background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
 #toast.show{opacity:1}
+  .bud-bar { height: 10px; background: #ddd; border-radius: 5px; overflow: hidden; margin: 4px 0 8px; }
+  .bud-fill { height: 100%; background: #3a8f4f; }
+  .bud-fill.mid { background: #d9a400; }
+  .bud-fill.high { background: #e07b00; }
+  .bud-fill.full { background: #c0392b; }
+  .bud-ch { border-top: 1px solid #ccc; padding-top: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>DreamLand Studios</h1>
-  <p class="sub">Studio dashboard &middot; prototype v0.4 (test page) &middot; manual production platform with cloud sync</p>
+  <p class="sub">Studio dashboard &middot; prototype v0.4.3 (test page) &middot; manual production platform with cloud sync</p>
   <nav class="nav" id="nav"></nav>
   <div class="banner test"><b>TEST PAGE (v0.4). </b>This page keeps its own separate copy of your data (copied from your v0.3 page the first time it opens). Nothing you do here changes your live v0.2 dashboard or your v0.3 page. Cloud sync is manual and lives on the Cloud sync page.</div>
   <div class="banner"><b>Manual platform. </b>Nothing here runs AI, connects to YouTube, or publishes anything. The helpers only build text for you to copy.</div>
@@ -483,7 +489,7 @@ textarea.prompt{min-height:240px;font-family:ui-monospace,Menlo,Consolas,monospa
   function setNav(key) {
     var nav = document.getElementById("nav");
     nav.textContent = "";
-    [["dash", "Dashboard", "#/"], ["new", "+ New project", "#/new"], ["chars", "Characters", "#/characters"], ["prompts", "Prompts", "#/prompts"], ["cloud", "Cloud sync", "#/cloud"], ["backup", "Backup & data", "#/backup"]].forEach(function (n) {
+    [["dash", "Dashboard", "#/"], ["new", "+ New project", "#/new"], ["chars", "Characters", "#/characters"], ["prompts", "Prompts", "#/prompts"], ["cloud", "Cloud sync", "#/cloud"], ["budget", "Budget", "#/budget"], ["backup", "Backup & data", "#/backup"]].forEach(function (n) {
       nav.appendChild(btn(n[1], n[0] === key ? "on" : "", function () {
         if (n[0] === "new") { newChannel = selected === "all" ? null : selected; }
         go(n[2]);
@@ -504,6 +510,7 @@ textarea.prompt{min-height:240px;font-family:ui-monospace,Menlo,Consolas,monospa
     else if (h === "#/new") { viewNew(); }
     else if (h === "#/backup") { viewBackup(); }
     else if (h === "#/cloud") { viewCloud(); refresh(); }
+    else if (h === "#/budget") { viewBudget(); budLoad(); }
     else { viewDashboard(); }
   }
   function rerenderProject(id) {
@@ -2095,6 +2102,161 @@ textarea.prompt{min-height:240px;font-family:ui-monospace,Menlo,Consolas,monospa
       toast(ok ? (everywhere ? "Signed out on every device." : "Signed out on this device.") : "Signed out here. The Worker could not be reached, so use Sign out everywhere later if you need to.");
       updateStorageBanner(); redrawCloud();
     });
+  }
+
+  /* ---------- Budget page (v0.4.3) ---------- */
+  var bud = { data: null, history: null, ledger: null, msg: "", busy: false, test: null };
+  var CH_NAMES = { bb: "Backyard Bandits", ua: "The Unknown Archives", bc: "The Biblical Chronicles", eh: "Everyday Heroes Club", rk: "REKVRY 365", tp: "Trash Panda TV", dm: "Diner Mayhem", zz: "Test channel" };
+  function usd(n) { n = Number(n) || 0; return "$" + (Math.abs(n) < 1 && n !== 0 ? n.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00") : n.toFixed(2)); }
+  function budSignedIn() { return !!(cloudUrl() && lsGet(K_TOKEN)); }
+  function budRedraw() { if (location.hash === "#/budget") { var y = window.pageYOffset; viewBudget(); window.scrollTo(0, y); } }
+  function budLoad() {
+    if (!budSignedIn()) { bud.data = null; budRedraw(); return Promise.resolve(); }
+    bud.busy = true; bud.msg = "Checking the budget...";
+    return cloudCall("GET", "/api/budget").then(function (r) {
+      if (r.status === 200 && r.data && r.data.ok) {
+        bud.data = r.data; bud.msg = "";
+        return cloudCall("GET", "/api/budget/history").then(function (h) { bud.history = (h.status === 200 && h.data) ? h.data.months : null; return cloudCall("GET", "/api/budget/ledger?limit=15"); })
+          .then(function (l) { bud.ledger = (l.status === 200 && l.data) ? l.data.entries : null; });
+      }
+      bud.data = null; bud.msg = failText(r);
+    }).then(function () { bud.busy = false; budRedraw(); });
+  }
+  function budDo(method, path, json, okMsg) {
+    return cloudCall(method, path, json).then(function (r) {
+      if (r.status === 200 && r.data && r.data.ok !== false) { if (okMsg) { toast(okMsg); } return budLoad(); }
+      toast(failText(r)); return budLoad();
+    });
+  }
+  function barEl(used, limit) {
+    var pct = limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : 0;
+    var wrap = el("div", "bud-bar"), fill = el("div", "bud-fill" + (pct >= 100 ? " full" : pct >= 80 ? " high" : pct >= 50 ? " mid" : ""));
+    fill.style.width = pct + "%"; wrap.appendChild(fill); return wrap;
+  }
+  function askLimit(scope, label, cur) {
+    var v = prompt("New monthly limit in dollars for " + label + " (now " + usd(cur) + "):", String(cur));
+    if (v === null) { return; }
+    var n = parseFloat(v);
+    if (!isFinite(n) || n < 0 || n > 10000) { toast("Enter a number between 0 and 10000."); return; }
+    budDo("PUT", "/api/budget/limit", { scope: scope, monthlyUsd: n }, "Limit changed.");
+  }
+  function viewBudget() {
+    setNav("budget"); clearApp();
+    app.appendChild(el("h2", "", "Budget"));
+    var intro = panel("Paid AI spending");
+    intro.appendChild(hint("Every paid AI call must reserve its estimated cost here first. Nothing paid can run unless the master switch AND that channel's switch are ON. Everything starts OFF. This page never publishes anything to YouTube."));
+    app.appendChild(intro);
+    if (!budSignedIn()) { var pn = panel("Sign in first"); pn.appendChild(hint("Open the Cloud sync page and sign in. The budget is kept in the cloud so it is enforced on the server.")); app.appendChild(pn); return; }
+    var d = bud.data;
+    if (!d) {
+      var pe = panel(bud.busy ? "Checking..." : "Could not load the budget");
+      pe.appendChild(hint(bud.msg || "Press Try again."));
+      var rr = el("div", "btns"); rr.appendChild(btn("Try again", "primary", function () { budLoad(); })); pe.appendChild(rr);
+      app.appendChild(pe); return;
+    }
+    if (!d.initialized) {
+      var pi = panel("Set up the budget");
+      pi.appendChild(hint("Creates the suggested limits: $33 total per month; Backyard Bandits Shorts $15 and long-form $6; every other channel $2 for Shorts and $0 long-form. All AI switches stay OFF."));
+      var ir = el("div", "btns"); ir.appendChild(btn("Set up budget with suggested limits", "primary", function () { budDo("POST", "/api/budget/init", {}, "Budget set up. AI is still OFF."); })); pi.appendChild(ir);
+      app.appendChild(pi); return;
+    }
+    // master switch
+    var pm = panel("Master switch (" + d.period + ")");
+    pm.appendChild(el("p", d.aiEnabled ? "st-rejected" : "st-approved", d.aiEnabled ? "Paid AI is ON (only channels with their own switch ON can spend)." : "Paid AI is OFF. Nothing paid can run."));
+    var mr = el("div", "btns");
+    mr.appendChild(btn(d.aiEnabled ? "Turn paid AI OFF" : "Turn paid AI ON", d.aiEnabled ? "primary" : "danger", function () {
+      if (d.aiEnabled || confirm("Turn the master switch ON? Channels still need their own switch.")) { budDo("PUT", "/api/budget/switch", { target: "global", enabled: !d.aiEnabled }, "Master switch changed."); }
+    }));
+    mr.appendChild(btn("Refresh", "", function () { budLoad(); }));
+    pm.appendChild(mr);
+    pm.appendChild(el("p", "", "Total this month: " + usd(d.global.usedUsd) + " of " + usd(d.global.limitUsd) + " (spent " + usd(d.global.committedUsd) + ", held " + usd(d.global.reservedUsd) + ")"));
+    pm.appendChild(barEl(d.global.usedUsd, d.global.limitUsd));
+    var gr = el("div", "btns"); gr.appendChild(btn("Change monthly cap", "", function () { askLimit("global", "the whole studio", d.global.limitUsd); })); pm.appendChild(gr);
+    pm.appendChild(hint("Largest single paid call allowed: " + usd(d.maxSingleUsd) + "."));
+    app.appendChild(pm);
+    if (d.staleReservations > 0) {
+      var ps = panel("Held money that never finished");
+      ps.appendChild(el("p", "st-review", d.staleReservations + " reservation(s) have been open over 30 minutes. They still count against your limits. Release them on the ledger below if the work did not happen."));
+      app.appendChild(ps);
+    }
+    if (d.alerts && d.alerts.length) {
+      var pw = panel("Spending warnings");
+      d.alerts.forEach(function (a) { pw.appendChild(el("p", a.level >= 100 ? "st-rejected" : "st-review", (a.scope === "global" ? "Whole studio" : a.scope.replace(":", " ")) + " reached " + a.level + "% of its limit (" + a.period + ").")); });
+      var wr = el("div", "btns"); wr.appendChild(btn("Dismiss warnings", "", function () { budDo("POST", "/api/budget/alerts/ack", {}, "Dismissed."); })); pw.appendChild(wr);
+      app.appendChild(pw);
+    }
+    // channels
+    var pc = panel("Channels");
+    d.channels.forEach(function (c) {
+      if (c.id === "zz") { return; }
+      var box = el("div", "bud-ch");
+      box.appendChild(el("h4", "", (CH_NAMES[c.id] || c.id) + " — " + (c.enabled ? "AI ON" : "AI OFF")));
+      [["short", "Shorts", c.short], ["long", "Long-form", c.long]].forEach(function (f) {
+        var line = el("p", "", f[1] + ": " + usd(f[2].usedUsd) + " of " + usd(f[2].limitUsd));
+        box.appendChild(line); box.appendChild(barEl(f[2].usedUsd, f[2].limitUsd));
+        var lr = el("div", "btns"); lr.appendChild(btn("Change " + f[1] + " limit", "", function () { askLimit(c.id + ":" + f[0], (CH_NAMES[c.id] || c.id) + " " + f[1], f[2].limitUsd); })); box.appendChild(lr);
+      });
+      var sr = el("div", "btns");
+      sr.appendChild(btn(c.enabled ? "Turn this channel OFF" : "Turn this channel ON", c.enabled ? "" : "danger", function () {
+        if (c.enabled || confirm("Allow paid AI for " + (CH_NAMES[c.id] || c.id) + "?")) { budDo("PUT", "/api/budget/switch", { target: "channel:" + c.id, enabled: !c.enabled }, "Channel switch changed."); }
+      }));
+      box.appendChild(sr); pc.appendChild(box);
+    });
+    app.appendChild(pc);
+    // breakdowns
+    var pb = panel("Where the money went this month");
+    function listObj(title, o) { pb.appendChild(el("h4", "", title)); var ks = Object.keys(o || {}); if (!ks.length) { pb.appendChild(hint("Nothing yet.")); } ks.forEach(function (k) { pb.appendChild(el("p", "", k + ": " + usd(o[k]))); }); }
+    listObj("By production stage", d.byStage); listObj("By AI provider", d.byProvider);
+    app.appendChild(pb);
+    var ph = panel("Monthly history");
+    if (!bud.history || !bud.history.length) { ph.appendChild(hint("No spending recorded yet.")); }
+    else { bud.history.forEach(function (m) { ph.appendChild(el("p", "", m.period + ": " + usd(m.totalUsd))); }); }
+    app.appendChild(ph);
+    var pl = panel("Recent ledger");
+    if (!bud.ledger || !bud.ledger.length) { pl.appendChild(hint("No entries yet.")); }
+    else { bud.ledger.forEach(function (e) {
+      var row = el("p", "", e.status + " · " + (CH_NAMES[e.channelId] || e.channelId) + " " + e.format + " · " + e.provider + "/" + e.stage + " · " + usd(e.status === "committed" ? e.actualUsd : e.estimateUsd) + (e.note ? " · " + e.note : ""));
+      pl.appendChild(row);
+      if (e.status === "reserved") { var xr = el("div", "btns"); xr.appendChild(btn("Release this hold", "", function () { budDo("POST", "/api/budget/release", { id: e.id }, "Released."); })); pl.appendChild(xr); }
+    }); }
+    app.appendChild(pl);
+    // safety test
+    var pt = panel("Safety test");
+    pt.appendChild(hint("Checks the budget rules on the server using a fake test channel and a few cents of pretend money. No real AI is called and your real limits and totals are not touched. Test rows are deleted afterwards."));
+    var tr = el("div", "btns"); tr.appendChild(btn(bud.busy ? "Running..." : "Run safety test", "primary", function () { if (!bud.busy) { budTest(); } })); pt.appendChild(tr);
+    if (bud.test) { bud.test.forEach(function (t) { pt.appendChild(el("p", t.ok ? "st-approved" : "st-rejected", (t.ok ? "PASS  " : "FAIL  ") + t.name)); }); }
+    app.appendChild(pt);
+  }
+  function budTest() {
+    var res = [], stamp = Date.now().toString(36), base = { channelId: "zz", format: "short", provider: "test", stage: "script", projectId: "t1", estimateUsd: 0.03 };
+    function add(name, ok) { res.push({ name: name, ok: !!ok }); }
+    function reserve(o) { return cloudCall("POST", "/api/budget/reserve", Object.assign({}, base, o)); }
+    bud.busy = true; bud.test = null; budRedraw();
+    var id1 = null;
+    return cloudCall("POST", "/api/budget/test-cleanup", {})
+      .then(function () { return reserve({ requestKey: "t-" + stamp + "-a", item: "a" }); })
+      .then(function (r) { add("A test channel with no switch is refused", r.status === 403 && r.data && r.data.error === "channel_disabled");
+        return cloudCall("PUT", "/api/budget/limit", { scope: "zz:short", monthlyUsd: 0.05 }); })
+      .then(function () { return cloudCall("PUT", "/api/budget/switch", { target: "channel:zz", enabled: true }); })
+      .then(function () { return reserve({ requestKey: "t-" + stamp + "-a", item: "a" }); })
+      .then(function (r) { add("Reserving 3 cents works when switched on", r.status === 200 && r.data && r.data.ok); id1 = r.data && r.data.entry && r.data.entry.id;
+        return reserve({ requestKey: "t-" + stamp + "-a", item: "a" }); })
+      .then(function (r) { add("The same request twice does not charge twice", r.status === 200 && r.data && r.data.duplicate === true);
+        return reserve({ requestKey: "t-" + stamp + "-b", item: "a" }); })
+      .then(function (r) { add("A repeated request with a new key is blocked", r.status === 409);
+        return reserve({ requestKey: "t-" + stamp + "-c", item: "c" }); })
+      .then(function (r) { add("Going over the limit is refused", r.status === 403 && r.data && r.data.error === "over_bucket_limit");
+        return cloudCall("POST", "/api/budget/commit", { id: id1, actualUsd: 0.02 }); })
+      .then(function (r) { add("Reporting the real cost works", r.status === 200 && r.data && r.data.entry && r.data.entry.status === "committed");
+        return cloudCall("PUT", "/api/budget/switch", { target: "channel:zz", enabled: false }); })
+      .then(function () { return reserve({ requestKey: "t-" + stamp + "-d", item: "d" }); })
+      .then(function (r) { add("Turning the channel OFF blocks new spending", r.status === 403 && r.data && r.data.error === "channel_disabled");
+        return cloudCall("GET", "/api/budget"); })
+      .then(function (r) { add("The real totals were not touched by the test", r.status === 200 && r.data && r.data.global.usedUsd === (bud.data ? bud.data.global.usedUsd : r.data.global.usedUsd)); })
+      .then(function () { return cloudCall("POST", "/api/budget/test-cleanup", {}); })
+      .then(function (r) { add("Test rows were cleaned up", r.status === 200); })
+      .then(null, function () { add("The test could not finish", false); })
+      .then(function () { bud.test = res; bud.busy = false; return budLoad(); });
   }
 
   function viewCloud() {
