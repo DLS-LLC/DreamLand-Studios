@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DreamLand TEST: AI rehearsal</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#ffffff; --ink:#1f2328; --mute:#5b6470; --line:#d9d4c8; --test:#b3261e; --ok:#1b6e3c; --warn:#8a5a00; --btn:#26425f; --btnink:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --card:#1f2327; --ink:#eceff3; --mute:#a3acb8; --line:#363c43; --test:#ff8a80; --ok:#7bd49a; --warn:#f0c36a; --btn:#8fb4d9; --btnink:#10151a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .banner { position:sticky; top:0; z-index:5; background:var(--test); color:#fff; padding:10px 16px; font-weight:700; text-align:center; }
+  @media (prefers-color-scheme: dark) { .banner { color:#2b0d0b; } }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:0 0 16px; }
+  h1 { font-size:22px; margin:8px 0 4px; } h2 { font-size:18px; margin:0 0 8px; }
+  p { margin:6px 0; } .mute { color:var(--mute); font-size:14px; }
+  label { display:block; font-weight:600; margin:12px 0 4px; }
+  input[type=text], input[type=password], input[type=number], select, textarea { width:100%; padding:10px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  button { font:inherit; font-weight:600; padding:10px 14px; margin:8px 8px 0 0; border:0; border-radius:8px; background:var(--btn); color:var(--btnink); cursor:pointer; min-height:44px; }
+  button.alt { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:99px; border:1px solid var(--line); font-size:13px; font-weight:600; }
+  .ok { color:var(--ok); } .bad { color:var(--test); } .warn { color:var(--warn); }
+  .item { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .msg { margin-top:10px; padding:10px; border-radius:8px; border:1px solid var(--line); white-space:pre-wrap; }
+  pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:260px; overflow:auto; font-size:13px; }
+  .hide { display:none; }
+</style>
+</head>
+<body>
+<div class="banner" id="banner">TEST ENVIRONMENT. Pretend writer only. No real AI, no real money. Your real dashboard is not connected to this page.</div>
+<main>
+  <h1>AI rehearsal page</h1>
+  <p class="mute">This page only talks to your separate TEST Worker. It uses its own saved settings and never reads your real projects.</p>
+
+  <section class="card" id="cConnect">
+    <h2>1. Connect to the test Worker</h2>
+    <label for="url">Test Worker address</label>
+    <input type="text" id="url" placeholder="https://dreamland-studios-test.YOURNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="pw">Test passphrase (not your real one)</label>
+    <input type="password" id="pw" autocomplete="off">
+    <div class="row"><button id="bIn">Sign in to TEST</button><button class="alt" id="bOut">Sign out</button></div>
+    <div class="msg" id="mConnect">Not signed in.</div>
+  </section>
+
+  <section class="card hide" id="cStatus">
+    <h2>2. Test status and budget</h2>
+    <div id="status"></div>
+    <div class="row"><button id="bSetup">Prepare test budget ($2)</button><button id="bOn">Turn test AI ON</button><button class="alt" id="bOff">Turn test AI OFF</button><button class="alt" id="bRefresh">Refresh</button></div>
+    <p class="mute">"Test AI ON" only lets the pretend writer run inside the test database. Real AI cannot be turned on from this page.</p>
+    <div class="msg hide" id="mStatus"></div>
+  </section>
+
+  <section class="card hide" id="cGen">
+    <h2>3. Ask the pretend writer for a script</h2>
+    <label for="idea">Test idea</label><select id="idea"></select>
+    <label for="beh">What should the pretend writer do this time?</label><select id="beh"></select>
+    <label for="item">Request name (a new one is made for you)</label><input type="text" id="item" autocomplete="off" autocapitalize="off">
+    <label for="att">Attempt number</label><input type="number" id="att" min="1" max="99" value="1">
+    <label><input type="checkbox" id="rep"> Allow a repeat of the same idea (you mean to pay for it again)</label>
+    <div class="row"><button id="bGen">Write a test script</button><button class="alt" id="bNew">New request name</button></div>
+    <div class="msg hide" id="mGen"></div>
+  </section>
+
+  <section class="card hide" id="cUnk">
+    <h2>4. Charges to settle (do this before real AI is ever turned on)</h2>
+    <p class="mute">When a call ends in an unknown way, the money stays held and new calls to that provider are blocked. Look at the provider's usage page, then settle it here. Nothing is ever settled automatically.</p>
+    <div id="unk"></div>
+  </section>
+
+  <section class="card hide" id="cDr">
+    <h2>5. Saved drafts</h2>
+    <p class="mute">Drafts always start as "pending". Approving a draft here only means "OK to use for production". Nothing is published anywhere.</p>
+    <div id="drafts"></div>
+  </section>
+
+  <section class="card hide" id="cLed">
+    <h2>6. Budget entries</h2>
+    <div id="ledger"></div>
+    <div class="row"><button class="alt" id="bReset">Erase all test data</button></div>
+    <div class="msg hide" id="mReset"></div>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var K_URL = "dls_aitest_api_url", K_TOK = "dls_aitest_token";   // names that differ from the real dashboard's
+  var $ = function (id) { return document.getElementById(id); };
+  var token = "", counter = 0;
+  function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k) || ""; if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return ""; } return ""; }
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch (e) { return ""; } return ""; }
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function say(id, text, cls) { var n = $(id); n.className = "msg" + (cls ? " " + cls : ""); n.textContent = text; }
+  function base() { return $("url").value.trim().replace(/\/+$/, ""); }
+  function api(method, path, body) {
+    var h = {}; if (token) h.Authorization = "Bearer " + token; var o = { method: method, headers: h };
+    if (body !== undefined) { h["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+    return fetch(base() + path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); });
+  }
+  function usd(n) { return "$" + (Number(n) || 0).toFixed(4); }
+  function newItem() { counter++; $("item").value = "r" + Date.now().toString(36).slice(-6) + counter; }
+  var OUTCOME = { draft: "A draft was saved and passed every check.", needs_review: "A draft was saved but it broke some rules. It was still charged (in the test). You decide what to do.", existing: "This request was already done, so nothing was charged again.", in_progress: "This request is already running or unsettled, so nothing was called.", denied: "The budget safety said no, so the writer was not called.", refused: "The request was refused before any money moved.", failed: "The writer was busy twice. Nothing was charged and the hold was released.", rejected: "The writer rejected the request. Nothing was charged and the hold was released.", unknown: "The connection dropped. The writer may or may not have charged. The money stays held until YOU settle it in box 4.", save_failed: "The script was written and paid for, but saving failed." };
+  var BEHAVIOR = { ok: "Work normally", bad_script: "Write a script that breaks the rules", no_usage: "Work, but don't say what it cost", rate_limited_then_ok: "Say 'busy' once, then work", overloaded: "Say 'overloaded' every time", auth_error: "Reject the request (login problem)", dropped_connection: "Drop the connection (unknown charge)", timeout_504: "Time out (unknown charge)" };
+
+  function renderStatus(h, s, b) {
+    var box = $("status"); clear(box);
+    var line = function (label, value, cls) { var p = el("p"); p.appendChild(el("strong", label + ": ")); p.appendChild(el("span", value, cls)); box.appendChild(p); };
+    line("Environment", h.environment === "test" ? "TEST (correct)" : "NOT TEST. Stop and tell Claude.", h.environment === "test" ? "ok" : "bad");
+    line("Test database marker", s.marker || "missing", s.marker ? "ok" : "bad");
+    line("Real AI", s.liveAi ? "ON" : "OFF (cannot be turned on from here)", s.liveAi ? "bad" : "ok");
+    line("Test AI switch", b.aiEnabled ? "ON (pretend writer only)" : "OFF", b.aiEnabled ? "warn" : "ok");
+    var bb = (b.channels || []).filter(function (c) { return c.id === "bb"; })[0];
+    line("Budget used this month", usd(b.global && b.global.usedUsd) + " of " + usd(b.global && b.global.limitUsd) + (bb ? "  (Backyard Bandits Shorts: " + usd(bb.short.usedUsd) + " of " + usd(bb.short.limitUsd) + ", switch " + (bb.enabled ? "ON" : "OFF") + ")" : ""));
+    line("Charges waiting to be settled", String(s.openUnknownCharges), s.openUnknownCharges ? "warn" : "ok");
+  }
+  function refreshStatus() {
+    return Promise.all([api("GET", "/api/health"), api("GET", "/api/ai/status"), api("GET", "/api/budget")]).then(function (r) {
+      if (r[1].status === 401 || r[2].status === 401) { signedOut("Your test sign-in expired. Sign in again."); return; }
+      renderStatus(r[0].data, r[1].data, r[2].data);
+    });
+  }
+  function refreshUnknowns() {
+    return api("GET", "/api/ai/unknowns").then(function (r) {
+      var box = $("unk"); clear(box); var open = (r.data.open || []);
+      if (!open.length) box.appendChild(el("p", "Nothing waiting. All clear.", "ok"));
+      open.forEach(function (u) {
+        var d = el("div", undefined, "item");
+        d.appendChild(el("p", u.provider + " / " + u.model + "  (" + u.channelId + " " + u.format + ")"));
+        d.appendChild(el("p", "Held: " + usd(u.heldUsd) + ". Waiting " + u.ageMinutes + " minutes. Reason: " + u.reason + (u.needsAttention ? ". Needs attention." : "."), u.needsAttention ? "warn" : "mute"));
+        var amt = el("input"); amt.type = "number"; amt.step = "0.0001"; amt.min = "0"; amt.placeholder = "Real amount from the usage page, in dollars";
+        var b1 = el("button", "The provider DID charge this amount"); var note = el("input"); note.type = "text"; note.placeholder = "Note (5+ letters): what you saw on the usage page";
+        var cb = el("input"); cb.type = "checkbox"; var lab = el("label"); lab.appendChild(cb); lab.appendChild(document.createTextNode(" I checked the usage page: nothing was charged"));
+        var b2 = el("button", "Release the hold (not charged)", "alt"); var m = el("div", undefined, "msg hide");
+        function done(r2) { if (r2.data && r2.data.ok) { m.className = "msg ok"; m.textContent = "Settled."; refreshAll(); } else { m.className = "msg bad"; m.textContent = "Not settled: " + ((r2.data && r2.data.error) || "error") + ". The hold stays."; } }
+        b1.onclick = function () { var v = parseFloat(amt.value); if (!(v >= 0)) { m.className = "msg bad"; m.textContent = "Type the real amount first (0 is allowed)."; return; } api("POST", "/api/ai/unknowns/resolve", { id: u.id, outcome: "charged", actualUsd: v, note: note.value }).then(done); };
+        b2.onclick = function () { api("POST", "/api/ai/unknowns/resolve", { id: u.id, outcome: "not_charged", confirmedNoCharge: cb.checked, note: note.value }).then(done); };
+        [el("label", "If it WAS charged"), amt, b1, el("label", "If it was NOT charged"), note, lab, b2, m].forEach(function (x) { d.appendChild(x); });
+        box.appendChild(d);
+      });
+    });
+  }
+  function refreshDrafts() {
+    return api("GET", "/api/ai/drafts").then(function (r) {
+      var box = $("drafts"); clear(box); var list = r.data.drafts || [];
+      if (!list.length) box.appendChild(el("p", "No drafts yet.", "mute"));
+      list.forEach(function (d) {
+        var c = el("div", undefined, "item");
+        var head = el("p"); head.appendChild(el("strong", d.item || d.requestKey)); head.appendChild(document.createTextNode("  "));
+        head.appendChild(el("span", d.status === "draft" ? "passed checks" : "needs review", "pill " + (d.status === "draft" ? "ok" : "warn"))); head.appendChild(document.createTextNode(" "));
+        head.appendChild(el("span", "approval: " + d.approval, "pill")); c.appendChild(head);
+        c.appendChild(el("p", "Cost " + usd(d.costUsd) + (d.costKnown ? "" : " (worst case, the writer did not report usage)") + ". Scenes " + (d.validation.stats && d.validation.stats.scenes) + ", dialogue words " + (d.validation.stats && d.validation.stats.dialogueWords) + ", runtime " + (d.validation.stats && d.validation.stats.runtime) + "s.", "mute"));
+        (d.validation.errors || []).forEach(function (e) { c.appendChild(el("p", "Problem: " + e.code + " - " + e.detail, "bad")); });
+        var why = el("input"); why.type = "text"; why.placeholder = d.status === "draft" ? "Optional note" : "Reason for approving anyway (5+ letters)";
+        var a = el("button", "Approve for production"), x = el("button", "Reject", "alt"), m = el("div", undefined, "msg hide");
+        var pre = el("pre", d.text); pre.className = "hide"; var sh = el("button", "Show script", "alt"); sh.onclick = function () { pre.className = pre.className === "hide" ? "" : "hide"; };
+        function go(dec) { api("POST", "/api/ai/drafts/approval", { id: d.id, decision: dec, overrideReason: why.value }).then(function (r2) { if (r2.data.ok) refreshAll(); else { m.className = "msg bad"; m.textContent = r2.data.error === "needs_review_requires_reason" ? "This draft broke the rules. Type a reason (5+ letters) to approve it anyway." : "Not changed: " + r2.data.error; } }); }
+        a.onclick = function () { go("approved"); }; x.onclick = function () { go("rejected"); };
+        [why, a, x, sh, m, pre].forEach(function (n) { c.appendChild(n); }); box.appendChild(c);
+      });
+    });
+  }
+  function refreshLedger() {
+    return api("GET", "/api/budget/ledger?limit=15").then(function (r) {
+      var box = $("ledger"); clear(box); var e = (r.data.entries || []);
+      if (!e.length) box.appendChild(el("p", "No entries.", "mute"));
+      e.forEach(function (x) { box.appendChild(el("p", x.status.toUpperCase() + "  held " + usd(x.estimateUsd) + "  charged " + usd(x.actualUsd) + "  (" + x.provider + ", " + x.item + ")", x.status === "reserved" ? "warn" : "mute")); });
+    });
+  }
+  function refreshAll() { return Promise.all([refreshStatus(), refreshUnknowns(), refreshDrafts(), refreshLedger()]); }
+  function show(on) { ["cStatus", "cGen", "cUnk", "cDr", "cLed"].forEach(function (id) { $(id).className = on ? "card" : "card hide"; }); }
+  function signedOut(msg) { token = ""; ss(K_TOK, null); show(false); say("mConnect", msg || "Signed out."); }
+  function loadIdeas() {
+    return api("GET", "/api/ai/ideas").then(function (r) { var s = $("idea"); clear(s); (r.data.ideas || []).forEach(function (i) { var o = el("option", i.title); o.value = i.id; s.appendChild(o); }); });
+  }
+  function boot() {
+    var b = $("beh"); Object.keys(BEHAVIOR).forEach(function (k) { var o = el("option", BEHAVIOR[k]); o.value = k; b.appendChild(o); });
+    $("url").value = ls(K_URL); newItem(); token = ss(K_TOK);
+    if (token && base()) { show(true); loadIdeas().then(refreshAll).catch(function () { signedOut("Could not reach the test Worker."); }); say("mConnect", "Signed in to TEST."); }
+  }
+  $("bIn").onclick = function () {
+    var u = base(); if (!/^https:\/\/[^/ ]+\.workers\.dev$/.test(u) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(u)) { say("mConnect", "That does not look like a workers.dev address.", "bad"); return; }
+    ls(K_URL, u); say("mConnect", "Signing in...");
+    api("GET", "/api/health").then(function (h) {
+      if (!h.data || h.data.environment !== "test") { say("mConnect", "This address is NOT a test Worker (" + ((h.data && (h.data.service || h.data.reason)) || "no answer") + "). Nothing was sent. Stop and tell Claude.", "bad"); return null; }
+      return api("POST", "/api/login", { passphrase: $("pw").value }).then(function (r) {
+        $("pw").value = "";
+        if (r.data && r.data.token) { token = r.data.token; ss(K_TOK, token); say("mConnect", "Signed in to TEST.", "ok"); show(true); return loadIdeas().then(refreshAll); }
+        say("mConnect", r.status === 429 ? "Too many wrong tries. Wait and try again." : "Sign-in failed.", "bad");
+      });
+    }).catch(function () { say("mConnect", "Could not reach the test Worker.", "bad"); });
+  };
+  $("bOut").onclick = function () { if (token) api("POST", "/api/logout", {}); signedOut(); };
+  $("bRefresh").onclick = function () { refreshAll(); };
+  $("bSetup").onclick = function () { api("POST", "/api/ai/test-setup", {}).then(function (r) { say("mStatus", r.data.ok ? r.data.note : "Setup failed: " + r.data.error, r.data.ok ? "ok" : "bad"); refreshAll(); }); };
+  function sw(on) { return Promise.all([api("PUT", "/api/budget/switch", { target: "global", enabled: on }), api("PUT", "/api/budget/switch", { target: "channel:bb", enabled: on })]).then(function () { say("mStatus", on ? "Test AI is ON (pretend writer only)." : "Test AI is OFF.", on ? "warn" : "ok"); refreshAll(); }); }
+  $("bOn").onclick = function () { sw(true); }; $("bOff").onclick = function () { sw(false); };
+  $("bNew").onclick = newItem;
+  $("bGen").onclick = function () {
+    $("bGen").disabled = true;
+    api("POST", "/api/ai/generate", { ideaId: $("idea").value, behavior: $("beh").value, item: $("item").value.trim(), attemptNo: parseInt($("att").value, 10) || 1, allowRepeat: $("rep").checked }).then(function (r) {
+      var res = r.data && r.data.result; var m = $("mGen");
+      if (!res) { say("mGen", "Not accepted: " + ((r.data && r.data.error) || "error"), "bad"); return; }
+      var txt = (OUTCOME[res.outcome] || res.outcome) + (res.reason ? "\nReason: " + res.reason : "") + "\nProvider calls made: " + res.providerCalls + (res.costMicro ? "\nCost: " + usd(res.costMicro / 1e6) : "");
+      say("mGen", txt, res.outcome === "draft" ? "ok" : (res.outcome === "unknown" ? "warn" : ""));
+      newItem(); refreshAll();
+    }).catch(function () { say("mGen", "Could not reach the test Worker.", "bad"); }).then(function () { $("bGen").disabled = false; });
+  };
+  $("bReset").onclick = function () {
+    if (!window.confirm("Erase ALL data in the TEST database (drafts, unknown charges, budget entries)? Real data is not affected.")) return;
+    api("POST", "/api/ai/reset", { confirm: "RESET TEST DATA" }).then(function (r) { say("mReset", r.data.ok ? "Test data erased." : "Not erased: " + r.data.error, r.data.ok ? "ok" : "bad"); refreshAll(); });
+  };
+  boot();
+})();
+</script>
+</body>
+</html>
